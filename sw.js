@@ -1,5 +1,5 @@
 'use strict';
-const CACHE='tamiya-services-v5';
+const CACHE='tamiya-services-v7';
 const CORE=['./','./index.html','./app.css','./app.js','./data.json','./manifest.webmanifest','./icon-192.png','./icon-512.png','./font-regular.woff','./font-bold.woff','./welcome.mp3','./banner.webp','./welcome.webp'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(CORE.map(p=>new Request(p,{cache:'reload'})));await self.skipWaiting();})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const k of await caches.keys()){if(k.startsWith('tamiya-services-')&&k!==CACHE)await caches.delete(k);}await self.clients.claim();})()));

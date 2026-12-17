@@ -15,7 +15,7 @@ const categories={
  produce:['أسعار الخضروات والفاكهة','سجّل سعر الصنف وتاريخ السعر','M14 6c-2-4 1-5 4-4-1 3-2 4-4 4ZM12 8c-2-2-8-2-8 4 0 3 2 8 5 8 1 0 2-1 3-1s2 1 3 1c3 0 5-5 5-8 0-6-6-6-8-4Zm0 0V4'],
  market:['متابعة الأسعار والسوق','سجّل أسعار المنتجات والخدمات وقارن تواريخها','M3 20h18M5 17v-4h3v4m3 0v-7h3v7m3 0v-10h3v10M4 9l5-3 4 1 6-4']
 };
-const $=id=>document.getElementById(id), listKey='tamiya-services-edits-v1', authKey='tamiya-services-admin-v1';
+const $=id=>document.getElementById(id), listKey='tamiya-services-edits-v1', pinKey='tamiya-services-pin-v1';
 const native=window.TamiyaLocal;
 let source=[], edits=Object.create(null), rows=[], ready=false, cat='', q='', town='طامية', type='', limit=24, unlocked=false, routeInitialized=false, attempts=0, busy=false;
 const fields={name:160,kind:160,town:100,address:320,hours:320,phone:40,second:40};
@@ -140,29 +140,96 @@ function fillForm(){
  for(const k of ['price','unit','note','date'])form.elements.namedItem(k).value=selected?.[k]??'';syncPriceFields();
  $('hideEntry').hidden=!selected;$('profileFile').value='';$('removePhoto').hidden=!selected?.photo;photoDraft=selected?.photo||'';
 }
-$('manage').onclick=()=>{
- if(!ready)return;
- unlocked=false;$('editArea').hidden=true;$('unlockForm').hidden=false;message('');$('password').value='';
- const existing=load(authKey);$('passwordLabel').textContent=existing?'كلمة السر':'اعمل كلمة سر للجهاز (٨ حروف على الأقل)';$('password').minLength=existing?1:8;$('password').autocomplete=existing?'current-password':'new-password';$('unlockBtn').textContent=existing?'دخول':'حفظ وفتح الإدارة';$('admin').showModal();
+const tapWindow=3000, tapNeeded=7;
+let tapTimes=[], tapTimer=0, pinAttempts=0, pinLockUntil=0, gateState='entry';
+const recKey='tamiya-services-recovery-v1', recAlphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function makeRecoveryCode(){const bytes=crypto.getRandomValues(new Uint8Array(16));const s=[...bytes].map(n=>recAlphabet[n%32]).join('');return s.slice(0,4)+'-'+s.slice(4,8)+'-'+s.slice(8,12)+'-'+s.slice(12,16);}
+const normalizeCode=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+function showPinFields(show){$('pinForm').hidden=!show;$('recoveryView').hidden=show;}
+function clearGate(){for(const id of ['pin','pinConfirm','recoveryInput'])$(id).value='';for(const id of ['pinError','recoveryError'])$(id).textContent='';$('pinResetPanel').hidden=true;}
+function pinMode(){
+ const stored=load(pinKey);gateState=stored?'entry':'setup';
+ $('gateTitle').textContent=stored?'دخول الإدارة':'رقم سري للإدارة';
+ $('gateNote').textContent=stored?'اكتب الرقم السري اللي عملته على الجهاز ده.':'اختار رقم من ٤ أرقام وافتكره. بعد الحفظ هيظهرلك كود استرجاع تحتفظ بيه.';
+ $('pinLabel').textContent=stored?'الرقم السري (٤ أرقام)':'الرقم الجديد (٤ أرقام)';
+ $('pinConfirmLabel').hidden=stored;$('pinConfirm').hidden=stored;$('pinConfirm').required=!stored;
+ $('pinBtn').textContent=stored?'دخول':'حفظ الرقم';
+ $('pinReset').parentElement.hidden=!stored;
+ clearGate();showPinFields(true);
+}
+function renewMode(){
+ gateState='renew';
+ $('gateTitle').textContent='رقم سري جديد';
+ $('gateNote').textContent='تمام، الكود صح. اكتب رقم سري جديد للإدارة، وبياناتك وتعديلاتك هتفضل زي ما هي.';
+ $('pinLabel').textContent='الرقم الجديد (٤ أرقام)';
+ $('pinConfirmLabel').hidden=false;$('pinConfirm').hidden=false;$('pinConfirm').required=true;
+ $('pinBtn').textContent='حفظ وفتح الإدارة';$('pinReset').parentElement.hidden=true;
+ clearGate();showPinFields(true);$('pin').focus();
+}
+function openGate(){if(!ready)return;pinMode();if(!$('gate').open)$('gate').showModal();$('pin').focus();}
+function openAdmin(){unlocked=true;message('');$('editArea').hidden=false;refreshPick();$('pick').value='';fillForm();if(!$('admin').open)$('admin').showModal();}
+function showRecovery(code){
+ $('recoveryCode').textContent=code;
+ $('recoveryWa').href='https://wa.me/201000314562?text='+encodeURIComponent('كود استرجاع إدارة تطبيق «خدمات مركز طامية في مكان واحد»: '+code+' — احتفظ بالرسالة دي، الكود بيشتغل على نفس الموبايل بس.');
+ $('gateTitle').textContent='كود الاسترجاع';
+ $('gateNote').textContent='ده كود الاسترجاع بتاعك، وهيتعرض مرة واحدة بس. ابعته لنفسك على واتساب أو انسخه واحفظه في مكان آمن.';
+ showPinFields(false);$('recoveryError').textContent='';
+}
+$('brand').onclick=e=>{e.preventDefault();const now=Date.now();tapTimes=tapTimes.filter(t=>now-t<tapWindow);tapTimes.push(now);clearTimeout(tapTimer);
+ if(tapTimes.length>=tapNeeded){tapTimes=[];openGate();return;}
+ tapTimer=setTimeout(()=>{if(!tapTimes.length)return;tapTimes=[];if(location.hash)location.hash='';},450);
 };
-$('admin').addEventListener('close',()=>{unlocked=false;$('password').value='';$('entryForm').reset();});
-$('unlockForm').onsubmit=async e=>{
- e.preventDefault();if(busy||!$('admin').open)return;
- if(!window.crypto?.subtle){message('لوحة الإدارة محتاجة رابط آمن أو تطبيق أندرويد.');return;}
- busy=true;$('unlockBtn').disabled=true;
+$('gate').addEventListener('close',clearGate);
+$('pinReset').onclick=()=>{$('pinResetPanel').hidden=false;$('recoveryError').textContent='';$('recoveryInput').focus();};
+$('pinResetCancel').onclick=()=>{$('pinResetPanel').hidden=true;};
+$('recoveryDone').onclick=()=>{if(!$('gate').open)return;$('gate').close();openAdmin();};
+$('recoveryCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('recoveryCode').textContent);$('recoveryError').textContent='اتنسخ. حافظ عليه.';}catch{$('recoveryError').textContent='انسخه بإيدك واحفظه.';}};
+$('recoveryUse').onclick=async()=>{
+ if(busy||!$('gate').open)return;
+ const saved=load(recKey);
+ if(!saved){$('recoveryError').textContent='مفيش كود استرجاع محفوظ على الجهاز ده.';return;}
+ const code=normalizeCode($('recoveryInput').value);
+ if(code.length!==16){$('recoveryError').textContent='اكتب الكود كامل (١٦ حرف ورقم).';return;}
+ if(!window.crypto?.subtle){$('recoveryError').textContent='الاسترجاع محتاج تطبيق أندرويد أو رابط آمن.';return;}
+ busy=true;$('recoveryUse').disabled=true;
  try{
-  const from=$('password').value, saved=load(authKey);
-  if(saved){
-   if(await verifier(from,saved.salt)!==saved.hash){attempts++;message('كلمة السر مش صحيحة.');await new Promise(r=>setTimeout(r,Math.min(3000,350*attempts)));return;}
-  }else{
-   if(from.length<8){message('اختار كلمة سر من ٨ حروف على الأقل.');return;}
-   const salt=[...crypto.getRandomValues(new Uint8Array(16))];const hash=await verifier(from,salt);store(authKey,{salt,hash});
-  }
-  if(!$('admin').open)return;
-  attempts=0;unlocked=true;message('');$('unlockForm').hidden=true;$('editArea').hidden=false;refreshPick();$('pick').value='';fillForm();$('pick').focus();
- }catch{message('مقدرناش نحفظ أو نفتح الإدارة على الجهاز ده.');}
- finally{$('password').value='';$('unlockBtn').disabled=false;busy=false;}
+  if(await verifier(code,saved.salt)!==saved.hash){$('recoveryError').textContent='الكود مش صح.';return;}
+  renewMode();
+ }catch{$('recoveryError').textContent='مقدرناش نتحقق من الكود.';}
+ finally{busy=false;$('recoveryUse').disabled=false;}
 };
+$('pinResetGo').onclick=()=>{
+ if(!window.confirm('هيتمسح الرقم السري وكود الاسترجاع وكل التعديلات المحفوظة على الجهاز ده. متأكد؟'))return;
+ localStorage.removeItem(pinKey);localStorage.removeItem(recKey);localStorage.removeItem(listKey);edits={};applyEdits();render();refreshPick();pinAttempts=0;pinLockUntil=0;pinMode();$('pinError').textContent='اتمسح. اعيّن رقم جديد للإدارة.';
+};
+$('pinForm').onsubmit=async e=>{
+ e.preventDefault();if(busy||!$('gate').open)return;
+ if(Date.now()<pinLockUntil){$('pinError').textContent='استنى شوية وبعدين جرّب تاني.';return;}
+ if(!window.crypto?.subtle){$('pinError').textContent='الإدارة محتاجة تطبيق أندرويد أو رابط آمن.';return;}
+ const pin=$('pin').value.trim();
+ if(!/^\d{4}$/.test(pin)){$('pinError').textContent='الرقم لازم ٤ أرقام.';return;}
+ busy=true;$('pinBtn').disabled=true;
+ try{
+  if(gateState==='entry'){
+   const saved=load(pinKey);
+   if(!saved||await verifier(pin,saved.salt)!==saved.hash){
+    pinAttempts++;
+    if(pinAttempts>=5){pinLockUntil=Date.now()+30000;pinAttempts=0;$('pinError').textContent='٥ محاولات غلط. استنى ٣٠ ثانية وجرّب تاني.';}
+    else $('pinError').textContent='الرقم مش صح. جرّب تاني.';
+    return;
+   }
+   pinAttempts=0;$('gate').close();openAdmin();return;
+  }
+  if(pin!==$('pinConfirm').value.trim()){$('pinError').textContent='الرقمين مش زي بعض.';return;}
+  const salt=[...crypto.getRandomValues(new Uint8Array(16))];store(pinKey,{salt,hash:await verifier(pin,salt)});
+  pinAttempts=0;
+  if(gateState==='setup'){
+   const code=makeRecoveryCode();const rs=[...crypto.getRandomValues(new Uint8Array(16))];store(recKey,{salt:rs,hash:await verifier(normalizeCode(code),rs)});showRecovery(code);
+  }else{$('gate').close();openAdmin();}
+ }catch{$('pinError').textContent='مقدرناش نحفظ الرقم على الجهاز ده.';}
+ finally{$('pin').value='';$('pinConfirm').value='';$('pinBtn').disabled=false;busy=false;}
+};
+$('admin').addEventListener('close',()=>{unlocked=false;$('entryForm').reset();});
 $('formCat').replaceChildren(...Object.keys(categories).map(k=>option(k,categories[k][0])));
 function syncPriceFields(){const isPrice=prices($('formCat').value);for(const field of $('entryForm').querySelectorAll('.standard-field'))field.hidden=isPrice;for(const id of ['priceField','unitField','dateField','dateHint','notesField'])$(id).hidden=!isPrice;const dateInput=$('entryForm').elements.namedItem('date');dateInput.max=todayCairo();if(isPrice&&!dateInput.value)dateInput.value=todayCairo();for(const k of ['price','unit'])$('entryForm').elements.namedItem(k).required=isPrice;$('entryNameLabel').textContent=isPrice?'اسم الصنف أو المنتج':'الاسم';const selected=rows.find(x=>x.id===$('pick').value);$('removePhoto').hidden=isPrice||!selected?.photo;}
 $('formCat').onchange=syncPriceFields;

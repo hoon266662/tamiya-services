@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ar-EG" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>دليل خدمات مركز طامية</title>
+<style>
+  body{margin:0;background:#f5f3ef;color:#182420;font:16px/1.6 system-ui,"Segoe UI",Tahoma,Arial,sans-serif;
+       display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;text-align:center}
+  a{color:#134739}
+</style>
+</head>
+<body>
+<div>
+  <h1>الصفحة مش موجودة</h1>
+  <p>ممكن اللينك قديم أو فيه غلطة.</p>
+  <p><a id="home" href="/">رجوع للدليل</a></p>
+</div>
+<script>
+(function () {
+  var p = location.pathname + location.search;
+  var i = p.indexOf('/platform/');
+  var home = document.getElementById('home');
+  if (i >= 0) {
+    // مسار جوه المنصة: نحفظه ونرجّعه من التطبيق نفسه (لينك نضيف زي /platform/b/<id>)
+    try { sessionStorage.setItem('tamiya-spa-path', p); } catch (e) {}
+    var base = p.slice(0, i) + '/platform/';
+    home.href = base;
+    location.replace(base);
+    return;
+  }
+  var root = '/' + (p.split('/')[1] || '') + '/';
+  home.href = root;
+})();
+</script>
+</body>
+</html>

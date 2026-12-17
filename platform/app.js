@@ -3,6 +3,7 @@ import {
   select, insert, update, remove, uploadPhoto, photoUrl,
   isStaff, canApprove, canEdit, canTaxonomy, canPhotos,
 } from './sb.js';
+import { makePublicViews } from './public.js';
 
 const app = document.getElementById('app');
 const nav = document.getElementById('nav');
@@ -26,10 +27,46 @@ function toast(msg, ms = 3200) {
 
 function render(html) { app.innerHTML = html; window.scrollTo(0, 0); }
 
-function go(hash) {
-  if (location.hash === hash) route();
-  else location.hash = hash;
+// المسار اللي التطبيق متثبت عليه: /platform/ على GitHub Pages، أو / محليًا.
+const BASE = (() => {
+  const i = location.pathname.indexOf('/platform/');
+  return i >= 0 ? location.pathname.slice(0, i) + '/platform/' : '/';
+})();
+
+// روابط قديمة بالهاش بتفضل شغالة، والجديد بقى مسار نضيف: /platform/b/<id>
+function pathToHash() {
+  if (location.hash && location.hash.length > 1) return location.hash;
+  const rel = location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length) : '';
+  return '#/' + rel.replace(/\/+$/, '');
 }
+
+function hashToPath(hash) {
+  return BASE + hash.replace(/^#\/?/, '');
+}
+
+// 404.html بيحفظ المسار المطلوب قبل ما يحوّل، وهنا بنرجّعه في شريط العنوان.
+try {
+  const saved = sessionStorage.getItem('tamiya-spa-path');
+  if (saved) {
+    sessionStorage.removeItem('tamiya-spa-path');
+    if (saved.startsWith(BASE) && !saved.slice(BASE.length).startsWith('#')) {
+      history.replaceState({}, '', saved);
+    }
+  }
+} catch { /* التخزين مقفول في المتصفح */ }
+
+function go(hash) {
+  const url = hashToPath(hash);
+  if (!location.hash && location.pathname === url) { route(); return; }
+  history.pushState({}, '', url);
+  route();
+}
+
+const publicViews = makePublicViews({
+  esc, select, photoUrl, render, toast,
+  getCategories: () => categories,
+  getVillages: () => villages,
+});
 
 const STATUS_AR = { draft: 'مسودة', pending: 'قيد المراجعة', published: 'منشور', rejected: 'مرفوض', hidden: 'مخفي' };
 const statusChip = (s) => `<span class="chip ${esc(s)}">${esc(STATUS_AR[s] || s)}</span>`;
@@ -49,7 +86,7 @@ async function loadLookups() {
 }
 
 function navFor() {
-  const bits = [];
+  const bits = ['<a href="#/dir">الدليل</a>'];
   if (profile) {
     bits.push('<a href="#/owner">نشاطي</a>');
     if (isStaff(profile)) bits.push('<a href="#/admin">الإدارة</a>');
@@ -311,7 +348,7 @@ function adminTabs(active) {
   if (canPhotos(profile)) tabs.push(['photos', 'مراجعة الصور', '#/admin/photos']);
   if (profile.role === 'super_admin' || profile.can_manage_users) tabs.push(['users', 'المستخدمين', '#/admin/users']);
   if (profile.role === 'super_admin') tabs.push(['log', 'السجل', '#/admin/log']);
-  return `<div class="tabs">${tabs.map(([k, label, href]) => `<button type="button" aria-selected="${k === active}" onclick="location.hash='${href}'">${label}</button>`).join('')}</div>`;
+  return `<div class="tabs">${tabs.map(([k, label, href]) => `<a href="${href}" aria-selected="${k === active}">${label}</a>`).join('')}</div>`;
 }
 
 async function viewAdminQueue() {
@@ -364,7 +401,7 @@ async function viewAdminAll() {
   const catName = (id) => (categories.find((c) => c.id === id) || {}).name_ar || '';
   render(`<h1>الإدارة</h1>${adminTabs('all')}
     <div class="tabs">
-      ${['', 'pending', 'published', 'rejected', 'hidden', 'draft'].map((s) => `<button type="button" aria-selected="${s === filter}" onclick="location.hash='#/admin/all${s ? '?status=' + s : ''}'">${s ? STATUS_AR[s] : 'الكل'}</button>`).join('')}
+      ${['', 'pending', 'published', 'rejected', 'hidden', 'draft'].map((s) => `<a href="#/admin/all${s ? '?status=' + s : ''}" aria-selected="${s === filter}">${s ? STATUS_AR[s] : 'الكل'}</a>`).join('')}
     </div>
     <table><thead><tr><th>الاسم</th><th>القسم</th><th>الحالة</th><th>المصدر</th><th></th></tr></thead><tbody>
     ${rows.map((b) => `<tr>
@@ -516,24 +553,34 @@ async function viewLog() {
 }
 
 // ---------------- الراوتر ----------------
+function viewNotFound() {
+  render(`<h1>الصفحة مش موجودة</h1><p class="meta">اللينك ممكن يكون قديم أو فيه غلطة.</p>
+    <div class="actions"><a class="ghost" href="#/dir">رجوع للدليل</a></div>`);
+}
+
 async function route() {
-  const hash = location.hash || '#/';
-  const [pathPart] = hash.slice(1).split('?');
+  const hash = pathToHash();
+  const [pathPart, queryPart] = hash.slice(1).split('?');
   const parts = pathPart.split('/').filter(Boolean);
+  const params = new URLSearchParams(queryPart || '');
+  const [head, second] = parts;
+  const pub = () => publicViews.route(parts, params);
 
   if (!getSession()) {
     navFor();
-    if (parts[0] === 'signup') return viewSignup();
-    return viewLogin();
+    if (head === 'signup') return viewSignup();
+    if (head === 'login') return viewLogin();
+    const pubView = pub();
+    if (pubView !== false) return pubView;
+    return viewNotFound();
   }
 
   if (!profile) profile = await myProfile();
   navFor();
 
   if (!parts.length) return go(isStaff(profile) ? '#/admin' : '#/owner');
-
-  const [head, second] = parts;
   if (head === 'login' || head === 'signup') return go('#/');
+  { const pubView = pub(); if (pubView !== false) return pubView; }
   if (head === 'owner') return viewOwner();
   if (head === 'business') return viewBusinessForm(second || 'new');
   if (head === 'admin') {
@@ -545,10 +592,21 @@ async function route() {
     if (second === 'users') return viewUsers();
     if (second === 'log') return viewLog();
   }
-  render('<h1>الصفحة مش موجودة</h1>');
+  return viewNotFound();
 }
 
-window.addEventListener('hashchange', () => { route().catch((e) => { render(`<h1>حصل خطأ</h1><p class="error">${esc(e.message)}</p>`); }); });
+const routeFailed = (e) => render(`<h1>حصل خطأ</h1><p class="error">${esc(e.message)}</p>`);
+window.addEventListener('hashchange', () => { route().catch(routeFailed); });
+window.addEventListener('popstate', () => { route().catch(routeFailed); });
+
+// أي لينك داخلي (#/...) بيتحوّل لمسار نضيف من غير ما الصفحة تعيد التحميل
+document.addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest ? e.target.closest('a[href^="#/"]') : null;
+  if (!a || a.target === '_blank') return;
+  e.preventDefault();
+  go(a.getAttribute('href'));
+});
 
 (async function start() {
   try {
